@@ -1104,6 +1104,8 @@ internal object AimiSettingsScreens {
                 BooleanKey.OApsAIMIAnticipBasalFloor,
                 DoubleKey.OApsAIMIAnticipBudgetU,
                 BooleanKey.OApsAIMIAnticipMealEvidence,
+                IntKey.OApsAIMIDeclaredMealHorizonMin,
+                IntKey.OApsAIMINoMealElevatedBasalPct,
                 DoubleKey.OApsAIMIautodrivesmallPrebolus,
                 DoubleKey.OApsAIMIautodrivePrebolus,
             ),

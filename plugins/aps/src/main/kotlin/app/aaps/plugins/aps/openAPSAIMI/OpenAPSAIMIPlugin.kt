@@ -2389,6 +2389,8 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 add(BooleanKey.OApsAIMIAnticipBasalFloor)
                 add(DoubleKey.OApsAIMIAnticipBudgetU)
                 add(BooleanKey.OApsAIMIAnticipMealEvidence)
+                add(IntKey.OApsAIMIDeclaredMealHorizonMin)
+                add(IntKey.OApsAIMINoMealElevatedBasalPct)
                 add(DoubleKey.OApsAIMIautodrivesmallPrebolus)
                 add(DoubleKey.OApsAIMIautodrivePrebolus)
                 add(
