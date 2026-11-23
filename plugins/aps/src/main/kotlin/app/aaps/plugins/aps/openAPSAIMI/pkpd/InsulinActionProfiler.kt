@@ -3,64 +3,57 @@ package app.aaps.plugins.aps.openAPSAIMI.pkpd
 import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.OapsProfileAimi
 
-// 1. Définir la structure de données pour notre nouvelle métrique
 data class IobActionProfile(
+    /**
+     * Kept as before on purpose: the sum of the positive IOB entries of the projection (not the IOB now).
+     * The PKPD runtime and the insulin observer read it; changing it would change them too, and this
+     * fix is meant to change only the peak timing read by PAI. One change at a time.
+     */
     val iobTotal: Double,
-    val peakMinutes: Double,      // Temps pondéré jusqu'au pic. Négatif si le pic est passé.
-    val activityNow: Double,      // Activité relative actuelle (0..1)
-    val activityIn30Min: Double   // Activité relative projetée dans 30 min (0..1)
+    val peakMinutes: Double,      // Minutes until the activity of the insulin on board peaks; 0 once it has peaked.
+    val activityNow: Double,      // Activity now, relative to the peak of the projection (0..1)
+    val activityIn30Min: Double   // Activity in 30 minutes, same scale (0..1)
 )
 
+/**
+ * Where the insulin on board stands on its action curve.
+ *
+ * The array given here is the IOB **projection** of `calculateIobArrayForSMB`: index 0 is now, each next
+ * entry is 5 minutes later, and each one holds the IOB and activity of all the insulin already delivered
+ * (boluses, SMBs and temp basals) at that future time. A previous version read each entry as a past
+ * bolus: entries in the future gave a negative age, so activity was 0 % on every tick, the peak always
+ * looked about two hours away, and PAI cut the ISF by 40 % ("IOB badly timed") on every rise, even when
+ * insulin given 30 minutes earlier was about to peak.
+ *
+ * Now: the peak is where the projected activity is highest, and activities are relative to that peak.
+ * [IobActionProfile.iobTotal] is left as it was (see there).
+ */
 object InsulinActionProfiler {
 
+    private const val STEP_MIN = 5.0
+
+    @Suppress("UNUSED_PARAMETER")
     fun calculate(iobArray: Array<IobTotal>, profile: OapsProfileAimi, snsDominance: Double = 0.3): IobActionProfile {
-        // 🧬 PHYSIO-MODULATION: Stress (SNS=0.8) -> +20% Peak; Optimal (SNS=0.2) -> -4% Peak
-        val peakModulation = 1.0 + (snsDominance - 0.3) * 0.4
-        val insulinPeakTime = (profile.peakTime.toDouble() * peakModulation).coerceAtLeast(30.0) // ex: 75.0 pour Novorapid
-        if (iobArray.isEmpty() || insulinPeakTime <= 0) {
-            return IobActionProfile(0.0, 0.0, 0.0, 0.0)
+        if (iobArray.isEmpty()) return IobActionProfile(0.0, 0.0, 0.0, 0.0)
+        val legacyTotal = iobArray.sumOf { if (it.iob > 0.0) it.iob else 0.0 }
+        if (legacyTotal == 0.0 || iobArray[0].iob <= 0.0) return IobActionProfile(legacyTotal, 0.0, 0.0, 0.0)
+
+        var peakIndex = 0
+        var peakActivity = iobArray[0].activity
+        for (i in iobArray.indices) {
+            if (iobArray[i].activity > peakActivity) {
+                peakActivity = iobArray[i].activity
+                peakIndex = i
+            }
         }
+        if (peakActivity <= 0.0) return IobActionProfile(legacyTotal, 0.0, 0.0, 0.0)
 
-        var totalIob = 0.0
-        var weightedPeakMinutes = 0.0
-        var weightedActivityNow = 0.0
-        var weightedActivityIn30Min = 0.0
-
-        val now = System.currentTimeMillis()
-
-        // Normalisation pour que le pic d'activité soit égal à 1
-        val maxActivity = InsulinWeibullCurve.activityRaw(insulinPeakTime, insulinPeakTime)
-        if (maxActivity == 0.0) return IobActionProfile(0.0, 0.0, 0.0, 0.0)
-
-
-        for (iobEntry in iobArray) {
-            val iobValue = iobEntry.iob // Quantité d'IOB de cette entrée
-            if (iobValue <= 0) continue
-
-            totalIob += iobValue
-            val minutesSinceBolus = (now - iobEntry.time) / (1000.0 * 60.0)
-
-            // Calcul du temps restant jusqu'au pic pour ce bolus
-            val timeToPeak = insulinPeakTime - minutesSinceBolus
-            weightedPeakMinutes += timeToPeak * iobValue
-
-            // Calcul de l'activité actuelle et future pour ce bolus
-            val activityNow = InsulinWeibullCurve.activityRaw(minutesSinceBolus, insulinPeakTime) / maxActivity
-            val activityIn30Min = InsulinWeibullCurve.activityRaw(minutesSinceBolus + 30, insulinPeakTime) / maxActivity
-
-            weightedActivityNow += activityNow * iobValue
-            weightedActivityIn30Min += activityIn30Min * iobValue
-        }
-
-        if (totalIob == 0.0) {
-            return IobActionProfile(0.0, 0.0, 0.0, 0.0)
-        }
-
+        val in30Index = (30.0 / STEP_MIN).toInt().coerceAtMost(iobArray.size - 1)
         return IobActionProfile(
-            iobTotal = totalIob,
-            peakMinutes = weightedPeakMinutes / totalIob,
-            activityNow = weightedActivityNow / totalIob,
-            activityIn30Min = weightedActivityIn30Min / totalIob
+            iobTotal = legacyTotal,
+            peakMinutes = peakIndex * STEP_MIN,
+            activityNow = (iobArray[0].activity / peakActivity).coerceIn(0.0, 1.0),
+            activityIn30Min = (iobArray[in30Index].activity / peakActivity).coerceIn(0.0, 1.0)
         )
     }
 }
