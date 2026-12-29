@@ -32,7 +32,7 @@ class AutoDriveGaterRescueRiseTest {
         } else {
             gater.shouldEngageV3(
                 bg = 96.0, combinedDelta = 6.0, minBgLookback75m = minBg75,
-                reboundLookbackThresholdMgdl = threshold,
+                reboundLowMgdl = threshold,
             )
         }
 
@@ -59,7 +59,7 @@ class AutoDriveGaterRescueRiseTest {
     fun `from 120 up the line does not apply, a real climb is still handled`() {
         val result = gater.shouldEngageV3(
             bg = 125.0, combinedDelta = 3.0, minBgLookback75m = 86.0,
-            reboundLookbackThresholdMgdl = 95.0,
+            reboundLowMgdl = 95.0,
         )
 
         assertThat(result.engage).isTrue()

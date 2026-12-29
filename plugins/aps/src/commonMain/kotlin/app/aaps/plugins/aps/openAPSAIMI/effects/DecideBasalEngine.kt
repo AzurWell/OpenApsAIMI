@@ -53,7 +53,7 @@ internal interface AimiBasalDecisionEngineCalls {
      * Lowest point of the predicted curves for the forced-TBR hypo guard, `null` when unknown.
      * Same wiring as the SMB stacking layer, so the two hypo protections read one number.
      */
-    fun minPredBg(): Double?
+    fun minPredBg(): Double? = null
 
     /** ISF the stack cap compares the insulin on board with; `null` disables the cap. */
     fun stackCapIsf(): Double?
