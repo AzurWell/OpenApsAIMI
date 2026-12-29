@@ -439,6 +439,7 @@ import app.aaps.plugins.aps.openAPSAIMI.quality.SmbBindingTrace
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportJournal
 import app.aaps.plugins.aps.openAPSAIMI.recursive.BasalFirstChannel
+import app.aaps.plugins.aps.openAPSAIMI.recursive.MealChannelHint
 import app.aaps.plugins.aps.openAPSAIMI.recursive.RecursiveBeliefAuthorityGate
 import app.aaps.plugins.aps.openAPSAIMI.release.HyperSeverityClassifier
 import app.aaps.plugins.aps.openAPSAIMI.release.HyperSeverityTier
