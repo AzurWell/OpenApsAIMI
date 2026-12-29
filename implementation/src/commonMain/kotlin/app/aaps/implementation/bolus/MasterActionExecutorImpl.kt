@@ -1317,7 +1317,11 @@ class MasterActionExecutorImpl(
         // An AIMI context that a follower phone sent over the signed channel. The same note reaches the master
         // through Nightscout (NsIncomingDataProcessor), so this is the second way in, not another rule: the PIN
         // is still checked, and a context that is already known is not added twice.
-        te.note?.let { note -> if (note.startsWith(TE.AIMI_CONTEXT_NOTE_PREFIX)) aimiRemoteContext?.applyNightscoutNote(note) }
+        te.note?.let { note ->
+            if (note.startsWith(TE.AIMI_CONTEXT_NOTE_PREFIX) || note.startsWith(TE.AIMI_CONTEXT_CANCEL_NOTE_PREFIX)) {
+                aimiRemoteContext?.applyNightscoutNote(note)
+            }
+        }
     }
 
     /** The therapy-event-edit confirmation line (rarely surfaced — the management screen shows its own local diff). */

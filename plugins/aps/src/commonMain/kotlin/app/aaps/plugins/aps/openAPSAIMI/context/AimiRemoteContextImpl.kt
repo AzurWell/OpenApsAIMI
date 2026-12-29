@@ -27,8 +27,26 @@ class AimiRemoteContextImpl @Inject constructor(
     private val aapsLogger: AAPSLogger
 ) : AimiRemoteContext {
 
-    override fun applyNightscoutNote(note: String): Boolean =
-        applyAimiContextNote(note, aapsLogger) { intentId, intent, pin -> contextManager.injectContextFromNS(intentId, intent, pin) }
+    override fun applyNightscoutNote(note: String): Boolean {
+        // Format: AIMI_CONTEXT_CANCEL:<id|ALL>:PIN:<pin> — the coach app sends this when the ride is
+        // over. Without it a context stays active until its own end time.
+        if (note.startsWith(TE.AIMI_CONTEXT_CANCEL_NOTE_PREFIX)) {
+            val cancel = CANCEL_NOTE.matchEntire(note)
+            if (cancel == null) {
+                aapsLogger.warn(LTag.NSCLIENT, "[NS] AIMI cancel note wrong format")
+                return false
+            }
+            val removed = contextManager.cancelContextFromNS(cancel.groupValues[1], cancel.groupValues[2])
+            aapsLogger.info(LTag.NSCLIENT, "[NS] AIMI context cancel removed $removed intent(s)")
+            return removed > 0
+        }
+        return applyAimiContextNote(note, aapsLogger) { intentId, intent, pin -> contextManager.injectContextFromNS(intentId, intent, pin) }
+    }
+
+    private companion object {
+
+        val CANCEL_NOTE = Regex("^AIMI_CONTEXT_CANCEL:([^:]+):PIN:([^:]*)$")
+    }
 
     override suspend fun addFromText(text: String, useLlm: Boolean, remotePin: String): List<String> =
         contextManager.addIntent(text, forceLLM = useLlm, remotePin = remotePin)

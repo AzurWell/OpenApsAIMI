@@ -466,6 +466,7 @@ internal fun decideFinalizeAndCapSmb(
         nowMs = clock.nowMs(),
         modelOutputU = modelOutputU,
         restoreCeilingExempt = isExplicitUserAction || mealModeCondition || restoreGuards.declaredMealWindowActive(),
+        declaredMealWindowActive = restoreGuards.declaredMealWindowActive(),
         format2f = format2f,
     )
     val eventualForStacking = decisionEventualBgForSmb.takeIf { it.isFinite() && it > 1.0 }

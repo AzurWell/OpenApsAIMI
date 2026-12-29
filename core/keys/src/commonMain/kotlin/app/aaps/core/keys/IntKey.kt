@@ -648,6 +648,22 @@ enum class IntKey(
     OApsAIMISleepinterval("key_oaps_aimi_sleep_interval", 3, 1, 20, defaultedBySM = true, title = KeysStrings.pref_title_oaps_aimi_sleepinterval),
     //OApsAIMIautodriveISF("key_oaps_aimi_autodriveISF",5,1,500),
     OApsAIMIWCycleAvgLength("key_wcycle_avg_length", 28, 20, 90, title = KeysStrings.pref_title_oaps_aimi_w_cycle_avg_length),
+    OApsAIMIDeclaredMealHorizonMin(
+        key = "key_aimi_declared_meal_horizon_min",
+        defaultValue = 240,
+        min = 60,
+        max = 360,
+        title = KeysStrings.pref_title_aimi_declared_meal_horizon_min,
+        summary = KeysStrings.pref_summary_aimi_declared_meal_horizon_min,
+    ),
+    OApsAIMINoMealElevatedBasalPct(
+        key = "key_aimi_no_meal_elevated_basal_pct",
+        defaultValue = 150,
+        min = 100,
+        max = 300,
+        title = KeysStrings.pref_title_aimi_no_meal_elevated_basal_pct,
+        summary = KeysStrings.pref_summary_aimi_no_meal_elevated_basal_pct,
+    ),
     OApsAIMINightGrowthAgeYears("key_oaps_aimi_ngr_age_years", 14, 1, 25, title = KeysStrings.pref_title_oaps_aimi_night_growth_age_years),
     // --- AIMI Adaptive Basal ---
     /** Seconds without loop_tick_end after a tick pulse; used by the loop blackbox watchdog (60–600). */

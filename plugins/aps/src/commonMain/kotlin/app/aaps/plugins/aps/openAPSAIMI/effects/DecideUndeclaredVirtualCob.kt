@@ -64,6 +64,7 @@ internal fun undeclaredVirtualCobInput(
     postHypoActive: Boolean,
     cfrdExacerbationActive: Boolean,
     maxGramsPref: Double,
+    userDeclaredNoMeal: Boolean = false,
 ): UndeclaredCobEstimator.Input {
     val hrElevation = snapshot.hrNow - snapshot.rhrResting
     val hrInflammationElevated = snapshot.hrNow > 0 && snapshot.rhrResting > 0 && hrElevation >= 15
@@ -86,5 +87,6 @@ internal fun undeclaredVirtualCobInput(
         cfrdExacerbationActive = cfrdExacerbationActive,
         hrInflammationElevated = hrInflammationElevated,
         maxGramsPref = maxGramsPref,
+        userDeclaredNoMeal = userDeclaredNoMeal,
     )
 }

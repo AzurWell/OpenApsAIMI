@@ -58,6 +58,9 @@ internal interface AimiPhysioLatentCalls {
     /** A meal was declared recently (mode or note active, or meal note younger than 3 h). */
     fun declaredMealEpisode(): Boolean
 
+    /** No meal is declared on this tick, see `MealConfirmationGate`: inference must not invent one. */
+    fun declaredNoMeal(): Boolean = false
+
     /** The pregnancy mode is applied on this tick. */
     fun pregnancyApplied(): Boolean = false
     fun writeMaxSmb(value: Double)
@@ -109,6 +112,7 @@ internal fun decideUpdatePhysioLatentState(
         inflammationRecovery = stressMask.inflammationRecovery,
         hormonalCircadian = stressMask.hormonalCircadian,
         cgmFirstSensorConfidence = preferences.get(BooleanKey.OApsAIMISensorConfidenceCgmFirst),
+        userDeclaredNoMeal = calls.declaredNoMeal(),
     )
     calls.writeHypothesis(hypothesisState)
     calls.writeLatent(latentState)

@@ -245,6 +245,16 @@ internal object AimiSettingsManifest {
         AimiLongKey.LastLegacyPrebolusTime.key,
         AimiLongKey.PendingLegacyPrebolusUnitMilli.key,
         AimiLongKey.PendingLegacyPrebolusExpiry.key,
+        // The meal the user declared (MealKnownGate): when it was declared, which bolus and which
+        // notes were already read, and the glucose shape since. Loop state, not a setting.
+        AimiLongKey.MealKnownUntil.key,
+        AimiLongKey.MealKnownArmedAt.key,
+        AimiLongKey.MealKnownLastBolusMs.key,
+        AimiLongKey.MealKnownLastNoteMs.key,
+        AimiLongKey.MealKnownLastCorrectionNoteMs.key,
+        AimiLongKey.MealKnownBgStartMgdl.key,
+        AimiLongKey.MealKnownBgPeakMgdl.key,
+        AimiLongKey.MealKnownBgTroughMgdl.key,
         StringKey.OApsAIMIContextStorage.key,
         // Step S3b: when the declared pain flare started, so it ends by itself (EndometriosisFlareClock).
         AimiLongKey.EndometriosisFlareStartedAt.key,
@@ -472,6 +482,8 @@ internal object AimiSettingsManifest {
         AimiSettingEntry(IntKey.OApsAIMIBFinterval, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.MealCapture, AimiSettingsWriter.USER),
         AimiSettingEntry(IntKey.OApsAIMISleepinterval, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Stability, AimiSettingsWriter.USER),
         AimiSettingEntry(IntKey.OApsAIMIWCycleAvgLength, AimiSettingsLevel.ADVANCED, AimiBehaviorFamilyId.Physio, AimiSettingsWriter.USER),
+        AimiSettingEntry(IntKey.OApsAIMIDeclaredMealHorizonMin, AimiSettingsLevel.ADVANCED, AimiBehaviorFamilyId.MealCapture, AimiSettingsWriter.USER),
+        AimiSettingEntry(IntKey.OApsAIMINoMealElevatedBasalPct, AimiSettingsLevel.ADVANCED, AimiBehaviorFamilyId.Protection, AimiSettingsWriter.USER),
         AimiSettingEntry(IntKey.OApsAIMINightGrowthAgeYears, AimiSettingsLevel.SIMPLE, AimiBehaviorFamilyId.Physio, AimiSettingsWriter.USER),
         AimiSettingEntry(IntKey.OApsAIMIIntratickStallSeconds, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Autonomy, AimiSettingsWriter.USER),
         AimiSettingEntry(StringKey.OApsAIMIWCycleTrackingMode, AimiSettingsLevel.ADVANCED, AimiBehaviorFamilyId.Physio, AimiSettingsWriter.USER),

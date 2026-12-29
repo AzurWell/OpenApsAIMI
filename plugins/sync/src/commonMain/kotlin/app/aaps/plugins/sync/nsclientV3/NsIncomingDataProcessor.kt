@@ -291,7 +291,9 @@ class NsIncomingDataProcessor(
                                 // An AIMI context sent by the follower phone (AIMI remote control). It is
                                 // applied only with the right PIN, and stored as history either way.
                                 therapyEvent.note?.let { note ->
-                                    if (note.startsWith(TE.AIMI_CONTEXT_NOTE_PREFIX)) aimiRemoteContext?.applyNightscoutNote(note)
+                                    if (note.startsWith(TE.AIMI_CONTEXT_NOTE_PREFIX) ||
+                                        note.startsWith(TE.AIMI_CONTEXT_CANCEL_NOTE_PREFIX)
+                                    ) aimiRemoteContext?.applyNightscoutNote(note)
                                 }
                                 storeDataForDb.addToTherapyEvents(therapyEvent)
                                 if (therapyEvent.type == TE.Type.ANNOUNCEMENT &&

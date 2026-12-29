@@ -227,7 +227,7 @@ internal fun decidePkpdGuardEndoDampenRedCarpetAndCapSmb(
         proposedUnits = proposedUnits,
         finalSmb = finalSmb.toDouble(),
         isExplicitAction = isExplicitAction,
-        anyMealMode = anyMealModeForGuard,
+        anyMealMode = anyMealModeForGuard || state.declaredMealWindowActive(),
         redCarpetEligible = implicitMealCorrection.redCarpetEligible,
         mealSummary = implicitMealCorrection.summary,
         isConfirmedHighRise = isConfirmedHighRiseLocal,

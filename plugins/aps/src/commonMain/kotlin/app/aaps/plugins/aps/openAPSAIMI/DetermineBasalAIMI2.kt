@@ -486,12 +486,16 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.HealthContextSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioPhaseFusion
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysiologicalPhase
 import app.aaps.plugins.aps.openAPSAIMI.physio.EndogenousBasalBridgePolicy
+import app.aaps.plugins.aps.openAPSAIMI.mealconfirm.MealConfirmationGate
+import app.aaps.plugins.aps.openAPSAIMI.mealconfirm.MealKnownGate
+import app.aaps.plugins.aps.openAPSAIMI.mealconfirm.SecondWaveGate
 import app.aaps.plugins.aps.openAPSAIMI.physio.MealAbsorptionMemory
 import app.aaps.plugins.aps.openAPSAIMI.physio.MealAbsorptionPhase
 import app.aaps.plugins.aps.openAPSAIMI.physio.MealAbsorptionPhaseEngine
 import app.aaps.plugins.aps.openAPSAIMI.physio.MealAbsorptionRuntime
 import app.aaps.plugins.aps.openAPSAIMI.safety.SmbRestoreCeiling
 import app.aaps.plugins.aps.openAPSAIMI.safety.SmbSwitchGate
+import app.aaps.plugins.aps.openAPSAIMI.physio.MealAbsorptionPhaseHysteresis
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysiologicalPhaseClassifier
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioContextMTR
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioLatentState
@@ -1383,6 +1387,32 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     private val bolusQueryCache = mutableMapOf<Pair<Long, Boolean>, List<BS>>()
 
     /**
+     * Boluses of the last [SecondWaveGate.MAX_ELAPSED_MIN] minutes, read once per tick, synchronously.
+     *
+     * Deliberately **not** [getBolusesFromTimeCached]: that helper returns a snapshot refreshed in
+     * the background by whichever caller ran first, so it is empty on the first ticks after a
+     * restart and only ever as deep as the narrowest window any caller asked for (30 min in
+     * places). The meal gates use it to decide whether the user already bolused for this meal: a
+     * bolus missing from that list leaves a real meal undeclared.
+     */
+    private var mealGateBolusesThisTick: List<BS>? = null
+
+    /** @see mealGateBolusesThisTick */
+    private fun mealGateBoluses(now: Long): List<BS> =
+        mealGateBolusesThisTick ?: (
+            try {
+                runBlocking {
+                    // Widest window any meal gate needs: the meal's own clock runs past
+                    // MealKnownGate's 3 h window.
+                    persistenceLayer.getBolusesFromTime(now - SecondWaveGate.MAX_ELAPSED_MIN * 60_000L, true)
+                }
+            } catch (e: Exception) {
+                consoleError.add("🍽️ MEAL_GATES: bolus read failed (${e.message}) — gates stay silent this tick")
+                emptyList()
+            }
+            ).also { mealGateBolusesThisTick = it }
+
+    /**
      * Phase 2: early orchestration — cache lifecycle, telemetry pulse, meal hydration,
      * advisor/TDD bootstrap, profile snapshot, BOOTSTRAP phase marker.
      */
@@ -1396,6 +1426,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 }
                 override fun clearBolusCache() {
                     bolusQueryCache.clear()
+                    mealGateBolusesThisTick = null
                 }
                 override fun resetConsoles() {
                     work.consoleError = mutableListOf()
@@ -1513,8 +1544,12 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             work.consoleLog.add("🛡️ BASAL_UNIFIED_SCALING: H=${aimiFmt2(hMult)}x / N=${aimiFmt2(nMult)}x -> Applied=${aimiFmt2(causalState.adaptiveMult)}x")
         }
         lastAdaptiveBasalTrace = buildAdaptiveBasalTrace(hMultRaw, hMult, nDecision, causalState.adaptiveMult)
+        // Under the hyper line, a rise that is not a meal must not get the meal priority this opens.
+        val notMealUnderHyperLine = mealInterpretationBlocked() &&
+            ctx.glucoseStatus.glucose < MealConfirmationGate.DENIED_HYPER_LINE_MGDL
         val isConfirmedHighRiseLocal =
-            ctx.glucoseStatus.glucose > 150.0 && ctx.glucoseStatus.combinedDelta > 1.5 && (ctx.glucoseStatus.bgAcceleration ?: 0.0) > 0.4
+            ctx.glucoseStatus.glucose > 150.0 && ctx.glucoseStatus.combinedDelta > 1.5 && (ctx.glucoseStatus.bgAcceleration ?: 0.0) > 0.4 &&
+                !notMealUnderHyperLine
         applyThyroidModule(ctx.profile)
         return isConfirmedHighRiseLocal
     }
@@ -2188,6 +2223,55 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     work.coffeeMaxBasalUph = profile.max_basal
                     observeCircadianMealProfile(ctx.currentTime)
                     work.iscalibration = therapy.calibrationTime
+
+                    // 🍽️ Light meal button: an "eating" note opens the window and doses nothing.
+                    // Placed here and not in [runDetermineBasalTickInner]: `therapy` only exists in
+                    // this function, and `bg`/`delta` are only refreshed by the stage just above.
+                    if (MealKnownGate.armFromNote(preferences, dateUtil.now(), therapy.mealKnownStartMs)) {
+                        work.consoleLog.add("🍽️ MEAL_KNOWN: armed by the eating note")
+                    }
+                    // 🩹 "This bolus is a correction": the note closes the meal window, and the bolus
+                    // next to it (read just below) opens nothing. Before the bolus on purpose.
+                    if (MealKnownGate.applyCorrectionNote(preferences, therapy.correctionNoteStartMs)) {
+                        work.consoleLog.add("🩹 MEAL_KNOWN: closed by the correction note")
+                        rT.reason.append("🩹 correction note: meal window closed ")
+                    }
+                    // 🍽️ The user's own prebolus is the meal declaration: no button, no carb count.
+                    // Only opens the knowledge window. It never doses anything by itself.
+                    MealKnownGate.armFromManualBolus(
+                        preferences = preferences,
+                        now = dateUtil.now(),
+                        boluses = mealGateBoluses(dateUtil.now()),
+                    )?.let { armed ->
+                        work.consoleLog.add(
+                            "🍽️ MEAL_KNOWN: armed by manual bolus ${aimiFmt2(armed.amount)}U " +
+                                "at bg=${bg.toInt()} delta=${aimiFmt1(this@DetermineBasalaimiSMB2.delta.toDouble())}"
+                        )
+                    }
+                    // Peak and trough since the meal was declared — the shape test of the second-rise gate.
+                    if (MealKnownGate.msSinceArm(preferences, dateUtil.now()) != null) {
+                        MealKnownGate.trackBg(preferences, bg)
+                    }
+                    // Second rise of the same meal. Worked out every tick, applied at the end of the
+                    // tick (applySecondWaveIobCap).
+                    lastSecondWaveVerdict = SecondWaveGate.evaluate(
+                        preferences = preferences,
+                        now = dateUtil.now(),
+                        declaredCobG = ctx.mealData.mealCOB,
+                        bgMgdl = bg,
+                        mealBlocked = mealInterpretationBlocked(),
+                    )
+                    // Reported here and not at the end of the tick: a safety halt (LGS), a T3c bypass
+                    // or the exercise lockout all return before that point, and those are exactly the
+                    // ticks where the meal state is worth seeing. `rT.reason` is what reaches Nightscout.
+                    work.consoleLog.add(MealConfirmationGate.statusLine(preferences, dateUtil.now()))
+                    work.consoleLog.add(MealKnownGate.statusLine(preferences, dateUtil.now()))
+                    rT.reason.append(MealConfirmationGate.statusLine(preferences, dateUtil.now())).append(" ")
+                    rT.reason.append(MealKnownGate.statusLine(preferences, dateUtil.now())).append(" ")
+                    if (lastSecondWaveVerdict.reason != "idle") {
+                        work.consoleLog.add("🌊 SECOND_WAVE: ${lastSecondWaveVerdict.reason}")
+                        rT.reason.append("🌊 ").append(lastSecondWaveVerdict.reason).append(" ")
+                    }
                     val fieldDelta = this@DetermineBasalaimiSMB2.delta
                     val fieldShort = this@DetermineBasalaimiSMB2.shortAvgDelta
                     val fieldLong = this@DetermineBasalaimiSMB2.longAvgDelta
@@ -2611,7 +2695,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         mealContext: MealSafetyContext,
         lastBolusTimeMs: Long?,
         nowMs: Long,
-    ): MealAbsorptionPhaseEngine.Output = decideRefreshMealAbsorptionPhase(
+    ): MealAbsorptionPhaseEngine.Output = mealAbsorptionNoneWhenNotDeclared(nowMs) ?: decideRefreshMealAbsorptionPhase(
         combinedDelta = combinedDelta,
         stepsLast15m = stepsLast15m,
         heartRateBpm = heartRateBpm,
@@ -2744,13 +2828,154 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         ).also { work.lastCoffeeVerdict = it }
     }
 
-    /** A meal is declared now: a meal mode is active, or a meal note is younger than 3 h (4 h high-carb). */
+    /**
+     * A meal is declared now: a meal mode is active, a meal note is younger than 3 h (4 h high-carb),
+     * or the meal window of [MealKnownGate] is open (a manual meal bolus or the eating note).
+     * The user who declares meals that way uses no meal mode, and their meals must keep the same
+     * exemption as a meal mode.
+     */
     private fun declaredMealWindowActive(): Boolean = DynamicBasalStackCap.declaredMealActive(
         anyMealModeActive = work.mealTime || bfastTime || lunchTime || dinnerTime || highCarbTime || work.snackTime ||
             fclTime || anticipTime,
         lastDeclaredMealAgeMin = work.lastDeclaredMeal?.ageMin,
         lastDeclaredMealHighCarb = work.lastDeclaredMeal?.highCarb == true,
-    )
+    ) || MealKnownGate.isMealKnown(preferences, dateUtil.now())
+
+    /** Second-wave verdict of this tick. See [SecondWaveGate]. */
+    private var lastSecondWaveVerdict: SecondWaveGate.Verdict = SecondWaveGate.Verdict.INACTIVE
+
+    /** See [MealConfirmationGate.isMealInterpretationBlocked]. */
+    private fun mealInterpretationBlocked(now: Long = dateUtil.now()): Boolean =
+        MealConfirmationGate.isMealInterpretationBlocked(preferences, now)
+
+    /**
+     * No meal on this tick (the user declares every meal and declared none): no meal phase at all.
+     *
+     * The phase is what opens FIRST_WAVE → MEAL_PRIORITY_CHAIN and the meal-mode basal boost. The
+     * memory and the hold are cleared too, so an old wave does not come back when a real meal is
+     * declared later. `null` means "a meal is declared, carry on as usual".
+     */
+    private fun mealAbsorptionNoneWhenNotDeclared(nowMs: Long): MealAbsorptionPhaseEngine.Output? {
+        if (!mealInterpretationBlocked(nowMs)) return null
+        MealAbsorptionMemory.reset()
+        MealAbsorptionPhaseHysteresis.reset()
+        val none = MealAbsorptionPhaseEngine.Output(
+            phase = MealAbsorptionPhase.NONE,
+            belief = 0.0,
+            reason = "meal_not_declared",
+            deltaMgdlPer5 = delta.toDouble(),
+            gapMgdl = 0.0,
+            bestTerminalMgdl = bg,
+            memoryActive = false,
+            waveCount = 0,
+            mealDeliveryPriority = false,
+            chronoPrior = 0.0,
+            kineticScore = 0.0,
+            trajectoryScore = 0.0,
+            physioScore = 0.0,
+            suppressHold = true,
+        )
+        work.lastMealAbsorptionOutput = none
+        return none
+    }
+
+    /**
+     * Post-hypo line for the V3 engage gate. When no meal is declared, a rise after a dip is treated
+     * as a rescue up to the LGS threshold, not only below the old 75. On a two-week field log, rises
+     * after a dip between 75 and the LGS line got much more insulin than the rises already held back,
+     * and they were the ones that fell back into a low. A declared meal (eating note or manual bolus)
+     * keeps the old line, and the pregnancy line still wins when it is lower.
+     */
+    private fun autodriveReboundLookbackThreshold(profile: OapsProfileAimi, pregnancyApplied: Boolean): Double {
+        val base = PostHypoThreshold.mgdl(CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL, pregnancyApplied)
+        if (!mealInterpretationBlocked()) return base
+        return max(base, profile.lgsThreshold?.toDouble() ?: base)
+    }
+
+    /**
+     * No meal on this tick (the user declares every meal and declared none): take the meal
+     * treatment out of the basal as well.
+     *
+     * Placed on the tick result, after every path has written its rate, because no single basal
+     * path is to blame: V3, the meal-mode boost, the trajectory bridge and the dynamic controller
+     * all reached the max basal on their own. A cap inside one of them would leave the others open.
+     * See [MealConfirmationGate.deniedBasalCeilingUph].
+     */
+    private fun applyMealDeniedBasalCap(result: RT, ctx: AimiTickContext) {
+        if (!mealInterpretationBlocked()) return
+        // No new rate on this tick means the running temp basal goes on. It can be a meal-sized
+        // temp set while the meal was still declared, so it is checked like a new one.
+        val keepsRunningTemp = result.rate == null && ctx.currentTemp.duration > 0
+        val rate = result.rate ?: ctx.currentTemp.rate.takeIf { keepsRunningTemp } ?: return
+        val profile = ctx.profile
+        val bgNow = ctx.glucoseStatus.glucose
+        if (!bgNow.isFinite() || !profile.current_basal.isFinite()) return
+        // Same limit as setTempBasal when no meal bypass is active.
+        val normalMax = min(
+            profile.max_basal,
+            min(
+                profile.max_daily_safety_multiplier * profile.max_daily_basal,
+                profile.current_basal_safety_multiplier * profile.current_basal
+            )
+        )
+        val ceiling = MealConfirmationGate.deniedBasalCeilingUph(
+            bgNow,
+            profile.current_basal,
+            normalMax,
+            MealConfirmationGate.elevatedBasalFactor(preferences),
+        )
+        if (rate <= ceiling) return
+        val stuckHigh = MealConfirmationGate.isStuckNightHigh(
+            bgNow,
+            ctx.glucoseStatus.shortAvgDelta,
+            ctx.glucoseStatus.longAvgDelta,
+            ctx.iobDataArray.firstOrNull()?.iob ?: 0.0,
+            ctx.currentTime,
+        )
+        if (stuckHigh) {
+            if (rate <= normalMax) {
+                result.reason.append(" [STUCK_NIGHT_HIGH no cap ${aimiFmt2(rate)}U/h (BG ${aimiFmt0(bgNow)})]")
+                return
+            }
+            result.rate = normalMax
+            if (keepsRunningTemp || (result.duration ?: 0) <= 0) result.duration = 30
+            result.reason.append(" [STUCK_NIGHT_HIGH ${aimiFmt2(rate)}→${aimiFmt2(normalMax)}U/h (BG ${aimiFmt0(bgNow)})]")
+            return
+        }
+        result.rate = ceiling
+        if (keepsRunningTemp || (result.duration ?: 0) <= 0) result.duration = 30
+        val line = "MEAL_DENIED_BASAL_CAP ${aimiFmt2(rate)}→${aimiFmt2(ceiling)}U/h (BG ${aimiFmt0(bgNow)})"
+        work.consoleLog.add("🙅 $line")
+        result.reason.append(" [$line]")
+    }
+
+    /**
+     * A second wave of any declared meal, with 6 U or more on board, whatever the glucose: no SMB
+     * and nothing above the scheduled basal. On the tick result, after every path has written its
+     * dose, for the same reason as [applyMealDeniedBasalCap]. See [SecondWaveGate.IOB_CAP_U]. Below
+     * the cap the second wave is dosed as usual, from its first tick: the brake is on stacking, not
+     * on a hesitating curve.
+     */
+    private fun applySecondWaveIobCap(result: RT, ctx: AimiTickContext) {
+        val iob = ctx.iobDataArray.firstOrNull()?.iob ?: return
+        if (!SecondWaveGate.iobCapped(lastSecondWaveVerdict, iob)) return
+        val keepsRunningTemp = result.rate == null && ctx.currentTemp.duration > 0
+        val rate = result.rate ?: ctx.currentTemp.rate.takeIf { keepsRunningTemp }
+        val scheduled = ctx.profile.current_basal
+        val smb = result.units ?: 0.0
+        val basalOver = rate != null && scheduled.isFinite() && rate > scheduled
+        if (smb <= 0.0 && !basalOver) return
+        if (smb > 0.0) result.units = 0.0
+        if (basalOver) {
+            result.rate = scheduled
+            if (keepsRunningTemp || (result.duration ?: 0) <= 0) result.duration = 30
+        }
+        val line = "SECOND_WAVE_IOB_CAP IOB ${aimiFmt2(iob)}≥${aimiFmt0(SecondWaveGate.IOB_CAP_U)}" +
+            (if (smb > 0.0) " SMB ${aimiFmt2(smb)}→0" else "") +
+            (if (basalOver) " basal ${aimiFmt2(rate)}→${aimiFmt2(scheduled)}U/h" else "") 
+        work.consoleLog.add("🌊 $line")
+        result.reason.append(" [$line]")
+    }
 
     /** ISF for the stack cap: the dose ISF when known, else the variable sensitivity. */
     private fun stackCapIsf(): Double? =
@@ -2874,6 +3099,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             override fun cob() = work.cob.toDouble()
             override fun minBgLookback() = minBgInLastMinutes(AUTODRIVE_POST_HYPO_MIN_BG_LOOKBACK_MINUTES)
             override fun declaredMealEpisode() = declaredMealWindowActive()
+            override fun declaredNoMeal() = mealInterpretationBlocked()
             override fun pregnancyApplied() = work.pregnancyApplied
             override fun writeMaxSmb(value: Double) {
                 work.maxSMB = value
@@ -4048,7 +4274,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             maxSmbHb = { work.maxSMBHB },
             postHypo = { work.lastPostHypoDeliveryAuthority },
             mealAbsorptionBelief = { work.lastMealAbsorptionOutput?.belief },
-            mealChannelHint = work.lastRbtAppliedHints?.mealChannel,
+            // No meal on this tick: the gate must not open on a meal-aware rise.
+            mealChannelHint = if (mealInterpretationBlocked()) MealChannelHint.SUPPRESS else work.lastRbtAppliedHints?.mealChannel,
             basePhysioMultipliers = work.lastBasePhysioMultipliers,
             eventualBg = work.eventualBG,
             targetBg = targetBg,
@@ -4079,7 +4306,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     minBgLookback75m = minBg75,
                     estimatedRa = ra,
                     mealChannelHint = mealChannel,
-                    reboundLowMgdl = PostHypoThreshold.mgdl(CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL, work.pregnancyApplied),
+                    reboundLowMgdl = autodriveReboundLookbackThreshold(profile, work.pregnancyApplied),
                 )
             },
             riseConfirmationSource = AimiRiseConfirmation {
@@ -6170,6 +6397,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             override fun recentSteps5Minutes() = this@DetermineBasalaimiSMB2.recentSteps5Minutes
             override fun predictedDelta5m() = predictedDelta(getRecentDeltas()).toDouble()
             override fun declaredMealWindowActive() = this@DetermineBasalaimiSMB2.declaredMealWindowActive()
+            // Same wiring as the SMB stacking layer, so the two hypo protections read one number.
+            override fun minPredBg(): Double? = minPredictedBgForRbtWiring(
+                authoritativeMinPredBg(bundle.rT, minPredictedAcrossCurves(bundle.rT.predBGs)),
+            )
             override fun stackCapIsf() = this@DetermineBasalaimiSMB2.stackCapIsf()
             override fun calculateRate(
                 basal: Double,
@@ -12875,7 +13106,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     }
 
     fun detectMealOnset(delta: Float, predictedDelta: Float, acceleration: Float, predictedBg: Float, targetBg: Float): Boolean {
-        val declaredMeal = work.mealTime || bfastTime || lunchTime || dinnerTime || work.snackTime || highCarbTime
+        // A meal known through MealKnownGate counts here too: the user declared it with their own
+        // bolus or with the eating note, without paying for a meal mode.
+        val declaredMeal = work.mealTime || bfastTime || lunchTime || dinnerTime || work.snackTime || highCarbTime ||
+            MealKnownGate.isMealKnown(preferences, dateUtil.now())
         return decideMealOnsetBehindEffortVeto(
             delta = delta,
             predictedDelta = predictedDelta,
@@ -13463,7 +13697,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * this only suppresses an insulin escalation, never adds insulin. See [detectMealOnset] / [inferredMealSafetyIntent].
      */
     private fun effortSuppressesUndeclaredMeal(): Boolean {
-        val declaredMeal = work.mealTime || bfastTime || lunchTime || dinnerTime || work.snackTime || highCarbTime
+        // A meal known through MealKnownGate counts here too: the user declared it with their own
+        // bolus or with the eating note, without paying for a meal mode.
+        val declaredMeal = work.mealTime || bfastTime || lunchTime || dinnerTime || work.snackTime || highCarbTime ||
+            MealKnownGate.isMealKnown(preferences, dateUtil.now())
         return decideEffortSuppressesUndeclaredMeal(
             assessment = work.lastEffortAssessment,
             declaredMeal = declaredMeal,
@@ -13588,6 +13825,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             postHypoActive = work.lastPostHypoDeliveryAuthority.active,
             cfrdExacerbationActive = cfrdExacerbationActive,
             maxGramsPref = preferences.get(DoubleKey.OApsAIMIUndeclaredCobMaxG),
+            userDeclaredNoMeal = mealInterpretationBlocked(),
         )
     }
 
@@ -13757,6 +13995,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         work.mealAbsorptionDeltaPrevLatched = false
         work.lastHtrRaFloorMgdlPerMin = null
         work.smbTerminalSealed = false
+        // Reset before any early return can leave the previous tick's verdict in place.
+        lastSecondWaveVerdict = SecondWaveGate.Verdict.INACTIVE
         work.smbSealRefusedCount = 0
         work.smbSealRefusedTotalU = 0.0
         work.smbSealAllowedRaiseCount = 0
@@ -15094,7 +15334,12 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             // Set under the tick lock, on the fresh scratch: calculateSMBFromModel reads it there.
             work.mlTick = mlTick
             // The next tick resolves its kinetics with the posterior of this one.
-            val tickResult = runTickKeepingKineticsContext(ctx.currentTime) { AimiDetermineBasalTickOrchestrator.run(this, ctx) }
+            val tickResult = runTickKeepingKineticsContext(ctx.currentTime) {
+                AimiDetermineBasalTickOrchestrator.run(this, ctx).also {
+                    applyMealDeniedBasalCap(it, ctx)
+                    applySecondWaveIobCap(it, ctx)
+                }
+            }
             // A tick that never reached calculateSMBFromModel still gives the plugin its one call (no baseline).
             mlTick?.endOfTick(tickResult, log = { work.consoleLog.add(it) }) { mlTickState(tickResult, live = false) }
             tickResult
@@ -15447,6 +15692,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     }
 
     private fun inferredMealSafetyIntent(): Boolean {
+        if (mealInterpretationBlocked()) return false
         val postHypo = work.lastPostHypoDeliveryAuthority
         if (postHypo.active && postHypo.forceMealInterpretationSuppressed) return false
         // 🏃 Effort / post-effort adrenaline rise is not a meal (undeclared context only).

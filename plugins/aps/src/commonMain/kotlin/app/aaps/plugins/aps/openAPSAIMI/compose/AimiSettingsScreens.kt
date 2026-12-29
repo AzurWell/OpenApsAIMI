@@ -485,6 +485,7 @@ internal object AimiSettingsScreens {
         fields(
             AimiSettingsSectionId.MealsAnticipation, AimiSettingsContentId.CardMeals, AimiSettingsLevel.ADVANCED,
             BooleanKey.OApsAIMIAnticipBasalFloor, DoubleKey.OApsAIMIAnticipBudgetU, BooleanKey.OApsAIMIAnticipMealEvidence,
+            IntKey.OApsAIMIDeclaredMealHorizonMin, IntKey.OApsAIMINoMealElevatedBasalPct,
         ),
         fields(
             AimiSettingsSectionId.ModeBreakfast, AimiSettingsContentId.PreferencesManualModes, AimiSettingsLevel.EXPERT,

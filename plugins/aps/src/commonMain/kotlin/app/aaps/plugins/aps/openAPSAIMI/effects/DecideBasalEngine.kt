@@ -49,6 +49,12 @@ internal interface AimiBasalDecisionEngineCalls {
     /** A meal is declared now, so [DynamicBasalStackCap] must stand down. */
     fun declaredMealWindowActive(): Boolean
 
+    /**
+     * Lowest point of the predicted curves for the forced-TBR hypo guard, `null` when unknown.
+     * Same wiring as the SMB stacking layer, so the two hypo protections read one number.
+     */
+    fun minPredBg(): Double?
+
     /** ISF the stack cap compares the insulin on board with; `null` disables the cap. */
     fun stackCapIsf(): Double?
     fun calculateRate(
@@ -141,6 +147,7 @@ internal fun decideBasalDecisionEngine(
         minBg = profile.min_bg,
         lgsThreshold = HypoThresholdMath.getLgsThresholdSafe(profile),
         eventualBg = eventualBg,
+        minPredBg = calls.minPredBg(),
         iob = tickIobForEngine,
         maxIob = engineMaxIob,
         allowMealHighIob = allowMealHighIob,

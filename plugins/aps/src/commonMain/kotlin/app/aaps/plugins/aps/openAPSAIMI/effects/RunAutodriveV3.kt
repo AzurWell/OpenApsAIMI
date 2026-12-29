@@ -13,6 +13,7 @@ import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
+import app.aaps.plugins.aps.openAPSAIMI.mealconfirm.MealKnownGate
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.AutodriveEngine
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.models.AutoDriveState
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.safety.UndeclaredEvidenceCap
@@ -341,8 +342,11 @@ internal fun runAutodriveV3MultiVariableBranch(
 
         val v3CommandSafe = adCommand != null && adCommand.isSafe
         val evidenceLimits = UndeclaredEvidenceCap.limits(
+            // A meal declared by the user's own bolus or the eating note has no meal mode and no
+            // carbs: without the last term it was capped like a rise nobody declared.
             undeclared = !autodriveMealSignals && !state.fclTime && !state.anticipTime &&
-                !autodriveMealContext.declaredMealIntent,
+                !autodriveMealContext.declaredMealIntent &&
+                !MealKnownGate.isWithinDeclaredMeal(preferences, ctx.currentTime),
             bgMgdl = bg,
             belief = state.mealAbsorptionBelief(),
             riseLevel = riseConfirmation?.level,

@@ -52,6 +52,8 @@ internal object AimiSmbFinalizeMath {
         val rbtMealPriority: Boolean = false,
         val mealPriorityEligible: Boolean = false,
         val redCarpetEligible: Boolean = false,
+        /** A meal the user declared with their own bolus or the eating note (`MealKnownGate`). */
+        val declaredMealWindowActive: Boolean = false,
         val mealSummary: String = "",
         val mealPhaseName: String = "legacy",
         val highBgBand: Double = 40.0,
@@ -348,7 +350,8 @@ internal object AimiSmbFinalizeMath {
         // (a meal guessed from a rise) no longer opens it.
         val isRedCarpetSituation = RedCarpetPolicy.allowed(
             explicitUserAction = input.isExplicitUserAction,
-            declaredMealMode = input.mealModeCondition || (input.isMealActive && input.proposedUnits > 0.5),
+            declaredMealMode = input.mealModeCondition || input.declaredMealWindowActive ||
+                (input.isMealActive && input.proposedUnits > 0.5),
             declaredCarbsRise = isMealChaos && input.proposedUnits > 0.5,
         )
         if (!isRedCarpetSituation && !input.isExplicitUserAction && input.redCarpetEligible) {

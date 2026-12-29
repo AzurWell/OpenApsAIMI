@@ -182,5 +182,8 @@ data class TE(
     companion object {
 
         const val AIMI_CONTEXT_NOTE_PREFIX = "AIMI_CONTEXT:"
+
+        /** The coach app says the activity is over before its planned end. */
+        const val AIMI_CONTEXT_CANCEL_NOTE_PREFIX = "AIMI_CONTEXT_CANCEL:"
     }
 }
