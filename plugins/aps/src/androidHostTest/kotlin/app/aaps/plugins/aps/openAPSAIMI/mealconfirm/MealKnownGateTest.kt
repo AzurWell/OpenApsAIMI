@@ -3,11 +3,9 @@ package app.aaps.plugins.aps.openAPSAIMI.mealconfirm
 import app.aaps.core.data.model.BS
 import app.aaps.core.data.model.ICfg
 import app.aaps.core.keys.IntKey
-import app.aaps.core.keys.interfaces.LongNonPreferenceKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.MapPreferences
 import com.google.common.truth.Truth.assertThat
-import io.mockk.every
-import io.mockk.mockk
 import org.junit.jupiter.api.Test
 
 /**
@@ -24,19 +22,8 @@ class MealKnownGateTest {
     private val t0 = 1_790_000_000_000L
 
     /** Preferences that keep what is written, with the duration key set to [horizonMin]. */
-    private fun prefs(horizonMin: Int = 0): Preferences {
-        val longs = mutableMapOf<String, Long>()
-        return mockk<Preferences>(relaxed = true).also {
-            every { it.get(any<LongNonPreferenceKey>()) } answers {
-                val key = firstArg<LongNonPreferenceKey>()
-                longs[key.key] ?: key.defaultValue
-            }
-            every { it.put(any<LongNonPreferenceKey>(), any<Long>()) } answers {
-                longs[firstArg<LongNonPreferenceKey>().key] = secondArg()
-            }
-            every { it.get(IntKey.OApsAIMIDeclaredMealHorizonMin) } returns horizonMin
-        }
-    }
+    private fun prefs(horizonMin: Int = 0): Preferences =
+        MapPreferences().also { it.ints[IntKey.OApsAIMIDeclaredMealHorizonMin] = horizonMin }
 
     private fun bolus(atMs: Long, units: Double = 1.5) =
         BS(timestamp = atMs, amount = units, type = BS.Type.NORMAL, iCfg = ICfg(insulinLabel = "test", peak = 60, dia = 5.0, concentration = 1.0))

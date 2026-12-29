@@ -2,10 +2,9 @@ package app.aaps.plugins.aps.openAPSAIMI.mealconfirm
 
 import app.aaps.core.keys.IntKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.MapPreferences
 import app.aaps.plugins.aps.openAPSAIMI.keys.AimiLongKey
 import com.google.common.truth.Truth.assertThat
-import io.mockk.every
-import io.mockk.mockk
 import kotlinx.datetime.TimeZone
 import org.junit.jupiter.api.Test
 import java.time.ZoneId
@@ -80,7 +79,7 @@ class MealConfirmationGateTest {
     /** The key gives the factor in percent; a value outside its range falls back to 1.5. */
     @Test
     fun theFactorComesFromTheKey() {
-        fun prefs(pct: Int) = mockk<Preferences> { every { get(IntKey.OApsAIMINoMealElevatedBasalPct) } returns pct }
+        fun prefs(pct: Int): Preferences = MapPreferences().also { it.ints[IntKey.OApsAIMINoMealElevatedBasalPct] = pct }
         assertThat(MealConfirmationGate.elevatedBasalFactor(prefs(100))).isEqualTo(1.0)
         assertThat(MealConfirmationGate.elevatedBasalFactor(prefs(180))).isEqualTo(1.8)
         assertThat(MealConfirmationGate.elevatedBasalFactor(prefs(300))).isEqualTo(3.0)
@@ -92,9 +91,7 @@ class MealConfirmationGateTest {
     // -----------------------------------------------------------------------------------------
 
     private fun prefs(mealArmedAt: Long = 0L): Preferences =
-        mockk<Preferences>(relaxed = true).also {
-            every { it.get(AimiLongKey.MealKnownArmedAt) } returns mealArmedAt
-        }
+        MapPreferences().also { it.longs[AimiLongKey.MealKnownArmedAt] = mealArmedAt }
 
     /** Nothing eaten, nothing declared: the rise is not a meal. */
     @Test

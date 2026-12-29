@@ -1,10 +1,8 @@
 package app.aaps.plugins.aps.openAPSAIMI.mealconfirm
 
-import app.aaps.core.keys.interfaces.LongNonPreferenceKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.MapPreferences
 import com.google.common.truth.Truth.assertThat
-import io.mockk.every
-import io.mockk.mockk
 import org.junit.jupiter.api.Test
 
 /**
@@ -19,18 +17,7 @@ class SecondWaveGateTest {
     private val t0 = 1_790_000_000_000L
 
     /** Preferences that keep what is written. */
-    private fun prefs(): Preferences {
-        val longs = mutableMapOf<String, Long>()
-        return mockk<Preferences>(relaxed = true).also {
-            every { it.get(any<LongNonPreferenceKey>()) } answers {
-                val key = firstArg<LongNonPreferenceKey>()
-                longs[key.key] ?: key.defaultValue
-            }
-            every { it.put(any<LongNonPreferenceKey>(), any<Long>()) } answers {
-                longs[firstArg<LongNonPreferenceKey>().key] = secondArg()
-            }
-        }
-    }
+    private fun prefs(): Preferences = MapPreferences()
 
     /** Replays [bg] tick by tick, as the loop does, and returns the verdict of every tick. */
     private fun replay(bg: List<Int>, stepMin: Long = 10): List<SecondWaveGate.Verdict> {
