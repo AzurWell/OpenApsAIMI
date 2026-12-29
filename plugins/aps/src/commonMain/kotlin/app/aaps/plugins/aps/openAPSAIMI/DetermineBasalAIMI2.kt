@@ -2267,8 +2267,12 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     // ticks where the meal state is worth seeing. `rT.reason` is what reaches Nightscout.
                     work.consoleLog.add(MealConfirmationGate.statusLine(preferences, dateUtil.now()))
                     work.consoleLog.add(MealKnownGate.statusLine(preferences, dateUtil.now()))
-                    rT.reason.append(MealConfirmationGate.statusLine(preferences, dateUtil.now())).append(" ")
-                    rT.reason.append(MealKnownGate.statusLine(preferences, dateUtil.now())).append(" ")
+                    // Only an open window reaches `rT.reason`. At rest these two lines say "nothing
+                    // happened", and with no declared carbs that is almost every loop, so they would
+                    // push the real reason out of the field the user reads.
+                    if (MealKnownGate.isMealKnown(preferences, dateUtil.now())) {
+                        rT.reason.append(MealKnownGate.statusLine(preferences, dateUtil.now())).append(" ")
+                    }
                     if (lastSecondWaveVerdict.reason != "idle") {
                         work.consoleLog.add("🌊 SECOND_WAVE: ${lastSecondWaveVerdict.reason}")
                         rT.reason.append("🌊 ").append(lastSecondWaveVerdict.reason).append(" ")
