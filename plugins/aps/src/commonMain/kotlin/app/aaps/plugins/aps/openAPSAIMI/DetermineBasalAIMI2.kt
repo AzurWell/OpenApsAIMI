@@ -1407,7 +1407,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     persistenceLayer.getBolusesFromTime(now - SecondWaveGate.MAX_ELAPSED_MIN * 60_000L, true)
                 }
             } catch (e: Exception) {
-                consoleError.add("🍽️ MEAL_GATES: bolus read failed (${e.message}) — gates stay silent this tick")
+                work.consoleError.add("🍽️ MEAL_GATES: bolus read failed (${e.message}) — gates stay silent this tick")
                 emptyList()
             }
             ).also { mealGateBolusesThisTick = it }
